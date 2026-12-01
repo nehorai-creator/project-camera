@@ -39,6 +39,8 @@ class CyberVaultDashboardGUI(ctk.CTkToplevel):  # מגדיר את מחלקת ח�
         self.configure(fg_color=BG_OBSIDIAN)  # מגדיר את צבע הרקע של החלון לצבע האובסידיאן הכהה
         self.protocol("WM_DELETE_WINDOW", self.handle_logout)  # קובע שסגירת החלון בכפתור ה-X תפעיל התנתקות מסודרת
         self.setup_ui()  # קורא למתודה הבונה ומסדרת את כל רכיבי הממשק של לוח הבקרה
+        self.lift()  # מעלה את חלון לוח הבקרה לקדמת המסך מעל חלונות אחרים
+        self.focus_force()  # מעביר את פוקוס הקלט אל חלון לוח הבקרה
 
     def setup_ui(self):  # מתודה הבונה את הסרגל העליון, סרגל הניווט התחתון ואזור הכרטיסים המרכזי
         # --- 1. סרגל עליון ---
@@ -314,6 +316,7 @@ class AuthApp(ctk.CTk):  # מגדיר את מחלקת החלון הראשי של
         self.current_mode = "login"  # מגדיר את מצב המסך ההתחלתי ל-"login" (התחברות)
         self.show_password = False  # מגדיר שהסיסמה מוסתרת כברירת מחדל
         self.dashboard_win = None  # מאתחל את משתנה חלון לוח הבקרה לריק (עדיין לא נפתח)
+        self.submit_btn = None  # מאתחל הפניה לכפתור השליחה הראשי למניעת לחיצות כפולות
 
         self.username_var = ctk.StringVar()  # יוצר משתנה מחרוזת דינמי המקושר לשדה שם המשתמש
         self.password_var = ctk.StringVar()  # יוצר משתנה מחרוזת דינמי המקושר לשדה הסיסמה
@@ -325,7 +328,7 @@ class AuthApp(ctk.CTk):  # מגדיר את מחלקת החלון הראשי של
         self.main_container = ctk.CTkFrame(self, fg_color="transparent")  # יוצר מיכל שקוף מרכזי שיכיל את כרטיס הטופס
         self.main_container.pack(fill="both", expand=True, padx=44, pady=24)  # מותח את המיכל המרכזי עם שוליים סביבו
 
-        self.bind("<Return>", self.submit_form)  # מחבר לחיצה על מקש Enter בחלון לשליחת הטופס
+        self.bind("<Return>", self.submit_form)  # מחבר לחיצה על מקש Enter בחלון לשליחת הטופס (פעם אחת ברמת החלון)
         self.render_auth_card()  # מצייר לראשונה את כרטיס ההתחברות במרכז החלון
 
     def _load_logo(self):  # מתודת עזר הטוענת את קובץ תמונת הלוגו ומתאימה את מידותיו
@@ -381,6 +384,10 @@ class AuthApp(ctk.CTk):  # מגדיר את מחלקת החלון הראשי של
         if hasattr(self, "status_label") and self.status_label.winfo_exists():  # בודק שתווית הסטטוס קיימת ופעילה ב-GUI
             self.status_label.configure(text=msg, text_color=color)  # מעדכן את הטקסט ואת צבע הטקסט של התווית
 
+    def _set_submit_enabled(self, enabled):  # מתודת עזר להפעלה או השבתה של כפתור השליחה בזמן בקשת רשת
+        if self.submit_btn is not None and self.submit_btn.winfo_exists():  # מוודא שכפתור השליחה קיים בממשק
+            self.submit_btn.configure(state="normal" if enabled else "disabled")  # מעדכן את מצב הכפתור למניעת לחיצות כפולות
+
     def toggle_password_visibility(self):  # מתודה המחליפה בין הצגת סיסמה גלויה להסתרתה בכוכביות
         self.show_password = not self.show_password  # הופך את הערך הבוליאני של מצב חשיפת הסיסמה
         show_char = "" if self.show_password else "*"  # בוחר תו ריק להצגה גלויה או "*" להסתרה
@@ -398,6 +405,7 @@ class AuthApp(ctk.CTk):  # מגדיר את מחלקת החלון הראשי של
         for child in self.main_container.winfo_children():  # עובר על כל הרכיבים הקיימים בתוך המיכל המרכזי
             child.destroy()  # מסיר והורס כל רכיב ישן לפני בנייה מחדש של הטופס
         self.eye_buttons = []  # מאפס את רשימת כפתורי העין לפני יצירת השדות החדשים
+        self.submit_btn = None  # מאפס את הפניית כפתור השליחה לפני יצירת הכרטיס מחדש
 
         is_login = self.current_mode == "login"  # שומר במשתנה בוליאני האם המסך הנוכחי הוא התחברות
 
@@ -458,11 +466,10 @@ class AuthApp(ctk.CTk):  # מגדיר את מחלקת החלון הראשי של
             placeholder_text_color="#64748b", font=("Segoe UI", 13)  # קובע צבע אפור לטקסט הרמז וגופן בגודל 13
         )  # מסיים יצירת תיבת הקלט של שם המשתמש
         self.username_entry.pack(fill="x", pady=(0, 12))  # ממקם את השדה לרוחב המלא עם רווח תחתון של 12 פיקסלים
-        self.username_entry.bind("<Return>", self.submit_form)  # מחבר לחיצה על מקש Enter בשדה זה לשליחת הטופס
 
         # --- שדה סיסמה ---
         ctk.CTkLabel(  # מתחיל יצירת תווית השדה "סיסמה"
-            inner, text="סיסמה (Password)",  # מגדיר את טקסט התווית
+            inner, text="סיסמה (Password)",  # מגדיר את הטקסט של התווית
             font=("Segoe UI", 12, "bold"), text_color=TEXT_PRIMARY, anchor="e"  # קובע גופן מודגש ויישור לימין
         ).pack(fill="x", pady=(0, 5))  # מותח לרוחב עם רווח קטן מתחתיו
 
@@ -477,7 +484,6 @@ class AuthApp(ctk.CTk):  # מגדיר את מחלקת החלון הראשי של
             placeholder_text_color="#64748b", font=("Segoe UI", 13)  # קובע צבע טקסט רמז וגופן בגודל 13
         )  # מסיים יצירת תיבת קלט הסיסמה
         self.password_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))  # ממקם משמאל ונמתח עד כפתור העין עם רווח של 8 פיקסלים
-        self.password_entry.bind("<Return>", self.submit_form)  # מחבר לחיצה על מקש Enter בשדה זה לשליחת הטופס
 
         eye_btn1 = ctk.CTkButton(  # מתחיל יצירת כפתור העין להחלפת תצוגת הסיסמה
             pw_row, text="🙈" if self.show_password else "👁",  # בוחר את האייקון לפי מצב התצוגה הנוכחי
@@ -507,7 +513,6 @@ class AuthApp(ctk.CTk):  # מגדיר את מחלקת החלון הראשי של
                 placeholder_text_color="#64748b", font=("Segoe UI", 13)  # קובע צבע טקסט רמז וגופן בגודל 13
             )  # מסיים יצירת שדה אימות הסיסמה
             self.confirm_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))  # ממקם משמאל ונמתח עד כפתור העין השני
-            self.confirm_entry.bind("<Return>", self.submit_form)  # מחבר לחיצה על Enter בשדה האימות לשליחת הטופס
 
             eye_btn2 = ctk.CTkButton(  # מתחיל יצירת כפתור העין השני המסונכרן עם הראשון
                 confirm_row, text="🙈" if self.show_password else "👁",  # מציג אייקון בהתאם למצב חשיפת הסיסמה
@@ -527,7 +532,7 @@ class AuthApp(ctk.CTk):  # מגדיר את מחלקת החלון הראשי של
         self.status_label.pack(pady=(4, 8))  # ממקם את תווית הסטטוס עם מרווחים אנכיים
 
         # --- כפתור שליחה ראשי ---
-        submit_btn = ctk.CTkButton(  # מתחיל יצירת כפתור הפעולה הראשי (התחברות או הרשמה)
+        self.submit_btn = ctk.CTkButton(  # מתחיל יצירת כפתור הפעולה הראשי (התחברות או הרשמה)
             inner,  # משייך למיכל הפנימי של הכרטיס
             text="כניסה למערכת (Sign In)" if is_login else "הרשמה (Register)",  # מגדיר טקסט כפתור לפי המצב הנוכחי
             height=46, corner_radius=12,  # קובע גובה כפתור 46 פיקסלים ופינות מעוגלות
@@ -536,7 +541,7 @@ class AuthApp(ctk.CTk):  # מגדיר את מחלקת החלון הראשי של
             text_color="#ffffff", font=("Segoe UI", 14, "bold"),  # קובע טקסט לבן מודגש בגודל 14
             command=self.submit_form  # מחבר לחיצה על הכפתור לפונקציית שליחת הטופס submit_form
         )  # מסיים יצירת כפתור השליחה הראשי
-        submit_btn.pack(fill="x", pady=(2, 14))  # מותח את הכפתור לרוחב המלא עם מרווחים למעלה ולמטה
+        self.submit_btn.pack(fill="x", pady=(2, 14))  # מותח את הכפתור לרוחב המלא עם מרווחים למעלה ולמטה
 
         # --- החלפת מצב בין Login ל-Sign Up ---
         switch_row = ctk.CTkFrame(inner, fg_color="transparent")  # יוצר שורה תחתונה שקופה להחלפת מצב בין התחברות להרשמה
@@ -556,6 +561,8 @@ class AuthApp(ctk.CTk):  # מגדיר את מחלקת החלון הראשי של
             text_color=CYAN_ACCENT, font=("Segoe UI", 12, "bold"),  # קובע טקסט ציאן מודגש
             command=self.toggle_mode  # מחבר לחיצה לפונקציה toggle_mode שמחליפה מצב
         ).pack(side="right")  # ממקם את הכפתור לצד ימין ליד השאלה
+
+        self.username_entry.focus()  # ממקם את סמן ההקלדה אוטומטית בשדה שם המשתמש
 
     def toggle_mode(self):  # מתודה המחליפה בין מסך התחברות למסך הרשמה ומאפסת שדות
         self.current_mode = "signup" if self.current_mode == "login" else "login"  # משנה את המצב מ-login ל-signup או להפך
@@ -588,6 +595,9 @@ class AuthApp(ctk.CTk):  # מגדיר את מחלקת החלון הראשי של
         )  # מסיים יצירת מופע לוח הבקרה
 
     def submit_form(self, _event=None):  # מתודה המאמתת את הנתונים ושולחת בקשת התחברות או הרשמה לשרת ה-TCP
+        if self.submit_btn is not None and self.submit_btn.winfo_exists() and self.submit_btn.cget("state") == "disabled":  # מונע הרצה כפולה אם בקשה כבר בתהליך
+            return  # עוצר קריאה חוזרת בזמן שבקשת הרשת פתוחה
+
         username = self.username_var.get().strip()  # מקבל את שם המשתמש ומסיר רווחים מיותרים מתחילתו ומסופו
         password = self.password_var.get().strip()  # מקבל את הסיסמה ומסיר רווחים מיותרים מתחילתה ומסופה
 
@@ -605,8 +615,9 @@ class AuthApp(ctk.CTk):  # מגדיר את מחלקת החלון הראשי של
                 return  # עוצר את הפונקציה
 
         action = "login" if self.current_mode == "login" else "register"  # קובע את מחרוזת הפעולה לשליחה לשרת לפי המצב
+        self._set_submit_enabled(False)  # משבית את כפתור השליחה בזמן התקשורת מול השרת
         self.set_status("Connecting to server...", TEXT_PRIMARY)  # מציג למשתמש הודעת המתנה להתחברות לשרת
-        self.update()  # מעדכן מיד את ממשק המשתמש כדי שההודעה תופיע לפני קריאת הרשת
+        self.update_idletasks()  # מרענן את ממשק המשתמש כדי שההודעה והשבתת הכפתור יופיעו מיד
 
         try:  # פותח בלוק ניסיון לתקשורת מול השרת וטיפול בתשובתו
             res_data = send_request(action, username, password)  # שולח בקשת TCP עם הפעולה, שם המשתמש והסיסמה ומקבל תשובה
@@ -631,6 +642,8 @@ class AuthApp(ctk.CTk):  # מגדיר את מחלקת החלון הראשי של
                 self.set_status(err_msg, "#fda4af")  # מציג את הודעת השגיאה בצבע אדמדם בהיר
         except (OSError, RuntimeError, ValueError):  # לוכד שגיאות רשת, סוקט, זמן ריצה או פענוח ערכים מול השרת
             self.set_status("Cannot connect to server", "#fda4af")  # מציג הודעה שלא ניתן להתחבר לשרת
+        finally:  # בלוק שמבוצע תמיד בסיום הבקשה (בהצלחה, בכישלון או בשגיאה)
+            self._set_submit_enabled(True)  # מחזיר את כפתור השליחה למצב פעיל
 
 
 if __name__ == "__main__":  # בודק האם הקובץ מורץ ישירות כתוכנית הראשית ולא מיובא כמודול
