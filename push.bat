@@ -15,16 +15,21 @@ echo.
 echo [+] Adding all changes...
 git add -A
 
-echo [+] Committing...
-git commit -m "%msg%"
+git diff --cached --quiet
 if errorlevel 1 (
-    echo [!] Commit failed or nothing to commit.
-    pause
-    exit /b 1
+    echo [+] Committing...
+    git commit -m "%msg%"
+    if errorlevel 1 (
+        echo [!] Commit failed!
+        pause
+        exit /b 1
+    )
+) else (
+    echo [i] No new changes to commit.
 )
 
 echo [+] Pushing to GitHub...
-git push origin main
+git push origin HEAD:master
 if errorlevel 1 (
     echo [!] Push failed!
     pause
