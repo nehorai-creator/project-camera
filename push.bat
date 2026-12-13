@@ -5,6 +5,16 @@ echo   Auto Git Commit ^& Push
 echo ========================================
 echo.
 
+if exist "..\מצלמת אבטחה מוצפנת שרת" (
+    echo [+] Syncing server folder...
+    robocopy "..\מצלמת אבטחה מוצפנת שרת" "מצלמת אבטחה מוצפנת שרת" /MIR /XD __pycache__ > nul
+    if errorlevel 8 (
+        echo [!] Failed to sync server folder!
+        pause
+        exit /b 1
+    )
+)
+
 git status -s
 
 echo.
