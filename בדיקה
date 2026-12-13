@@ -1,303 +1,293 @@
+import time
 import customtkinter as ctk
 
-ctk.set_appearance_mode("dark")
-ctk.set_default_color_theme("blue")
+try:
+    from tcp_client import send_request
+except ImportError:
+    send_request = None
 
 
-class CyberVaultDashboardGUI:
-    def __init__(self, root, username="מנהל", role="מנהל מערכת"):
-        self.root = root
-        self.root.title("ENC SECURE CAM — Command & Encrypted Vault")
-        self.root.geometry("1040x700")
-        self.root.resizable(False, False)
+class CameraOperationsView(ctk.CTkFrame):
+    """מסך שליטה, בקרה וניטור מול מצלמה/טלפון חיצוני (MOD // 02)."""
 
+    def __init__(self, parent, username: str, role: str, on_back):
+        super().__init__(parent, fg_color="#101726", corner_radius=14)
         self.username = username
         self.role = role
+        self.on_back = on_back
 
-        # פלטת צבעים כהה ומקצועית למערכת אבטחה מוצפנת
-        self.bg_obsidian = "#090d16"      # רקע ראשי עמוק
-        self.panel_dark = "#101726"       # סרגלים ופאנלים
-        self.card_bg = "#131c2e"          # כרטיסים מרכזיים
-        self.card_hover = "#18243b"       # מצב ריחוף בכרטיס
-        self.border_subtle = "#22314d"    # גבול עדין
-        self.border_glow = "#38bdf8"      # הדגשה כחול-תכלת בריחוף
-        self.cyan_accent = "#38bdf8"
-        self.blue_accent = "#2563eb"
-        self.emerald = "#10b981"
-        self.text_primary = "#f8fafc"
-        self.text_secondary = "#94a3b8"
+        self.is_remote_recording = False
+        self.recording_start_time = None
+        self.timer_job = None
+        self.received_snapshots = 0
 
-        self.root.configure(fg_color=self.bg_obsidian)
-        self.setup_ui()
-
-    def setup_ui(self):
-        # --- 1. סרגל עליון (Top Command Bar) ---
-        top_bar = ctk.CTkFrame(
-            self.root, fg_color=self.panel_dark, height=74,
-            corner_radius=0, border_width=1, border_color=self.border_subtle
+        self._build_ui()
+        self._append_log(
+            f"MOD // 02 נפתח עבור {self.username} ({self.role}) — בקרה מול מצלמה חיצונית / טלפון"
         )
-        top_bar.pack(fill="x", side="top")
-        top_bar.pack_propagate(False)
 
-        # מיתוג וחיווי הצפנה משמאל
-        left_group = ctk.CTkFrame(top_bar, fg_color="transparent")
-        left_group.pack(side="left", padx=24)
+    def _build_ui(self):
+        # סרגל כותרת פנימי + חזרה ללוח הבקרה
+        top_bar = ctk.CTkFrame(self, fg_color="#131c2e", corner_radius=10)
+        top_bar.pack(fill="x", padx=16, pady=(16, 10))
 
-        brand_mark = ctk.CTkLabel(
-            left_group, text="◈", font=("Segoe UI", 22, "bold"),
-            text_color=self.cyan_accent, fg_color="#0c253b",
-            width=42, height=42, corner_radius=10
+        back_btn = ctk.CTkButton(
+            top_bar,
+            text="← חזרה ללוח הבקרה",
+            fg_color="#1e293b",
+            hover_color="#334155",
+            text_color="#e2e8f0",
+            width=155,
+            command=self._handle_back,
         )
-        brand_mark.pack(side="left", padx=(0, 12))
+        back_btn.pack(side="right", padx=12, pady=10)
 
-        brand_titles = ctk.CTkFrame(left_group, fg_color="transparent")
-        brand_titles.pack(side="left")
+        title_box = ctk.CTkFrame(top_bar, fg_color="transparent")
+        title_box.pack(side="left", padx=12, pady=8)
 
         ctk.CTkLabel(
-            brand_titles, text="ENC SECURE CAM",
-            font=("Segoe UI", 18, "bold"), text_color=self.text_primary
+            title_box,
+            text="MOD // 02 — פעולות מצלמה (שליטה ובקרה מרחוק)",
+            font=("Segoe UI", 18, "bold"),
+            text_color="#38bdf8",
         ).pack(anchor="w")
 
         ctk.CTkLabel(
-            brand_titles, text="ENCRYPTED SURVEILLANCE & ACCESS CONTROL",
-            font=("Segoe UI", 10, "bold"), text_color=self.cyan_accent
+            title_box,
+            text=f"מקור: מצלמה חיצונית / טלפון  •  משתמש: {self.username} ({self.role})",
+            font=("Segoe UI", 12),
+            text_color="#94a3b8",
         ).pack(anchor="w")
 
-        # תגית מערכת מאובטחת
-        status_pill = ctk.CTkFrame(
-            top_bar, fg_color="#072923", corner_radius=20,
-            border_width=1, border_color="#065f46"
-        )
-        status_pill.pack(side="left", padx=12)
+        # חיווי מצב מצלמה חיצונית ומונה הקלטה מרחוק
+        status_frame = ctk.CTkFrame(self, fg_color="#131c2e", corner_radius=10)
+        status_frame.pack(fill="x", padx=16, pady=8)
 
+        self.cam_status_label = ctk.CTkLabel(
+            status_frame,
+            text="מצב מצלמה חיצונית: בהמתנה לקליטה / פקודות",
+            font=("Segoe UI", 14, "bold"),
+            text_color="#10b981",
+        )
+        self.cam_status_label.pack(side="right", padx=16, pady=12)
+
+        self.timer_label = ctk.CTkLabel(
+            status_frame,
+            text="זמן הקלטה חיצונית: 00:00",
+            font=("Consolas", 14, "bold"),
+            text_color="#e2e8f0",
+        )
+        self.timer_label.pack(side="left", padx=16, pady=12)
+
+        self.server_status_label = ctk.CTkLabel(
+            self,
+            text="סטטוס שרת TCP (127.0.0.1:5000): לא נבדק עדיין",
+            font=("Segoe UI", 12),
+            text_color="#94a3b8",
+        )
+        self.server_status_label.pack(anchor="e", padx=20, pady=(0, 8))
+
+        # כפתורי בקרה מול המצלמה החיצונית והשרת
+        actions_frame = ctk.CTkFrame(self, fg_color="transparent")
+        actions_frame.pack(fill="x", padx=16, pady=8)
+
+        self.record_btn = ctk.CTkButton(
+            actions_frame,
+            text="▶ הפעל הקלטה חיצונית",
+            fg_color="#10b981",
+            hover_color="#059669",
+            text_color="#06110c",
+            font=("Segoe UI", 13, "bold"),
+            height=40,
+            command=self.toggle_remote_recording,
+        )
+        self.record_btn.pack(side="right", expand=True, fill="x", padx=(0, 6))
+
+        self.snapshot_btn = ctk.CTkButton(
+            actions_frame,
+            text="📷 בקש תמונה מהמצלמה",
+            fg_color="#0284c7",
+            hover_color="#0369a1",
+            text_color="#ffffff",
+            font=("Segoe UI", 13, "bold"),
+            height=40,
+            command=self.request_remote_snapshot,
+        )
+        self.snapshot_btn.pack(side="right", expand=True, fill="x", padx=6)
+
+        self.ping_btn = ctk.CTkButton(
+            actions_frame,
+            text="🔌 בדוק חיבור לשרת",
+            fg_color="#1e293b",
+            hover_color="#334155",
+            text_color="#38bdf8",
+            font=("Segoe UI", 13, "bold"),
+            height=40,
+            command=self.test_server_connection,
+        )
+        self.ping_btn.pack(side="left", expand=True, fill="x", padx=(6, 0))
+
+        # יומן פעולות חי וניטור קליטת מדיה
         ctk.CTkLabel(
-            status_pill, text="●  הצפנה פעילה  |  מצב מאובטח",
-            font=("Segoe UI", 11, "bold"), text_color=self.emerald
-        ).pack(padx=14, pady=5)
+            self,
+            text="יומן פעולות וניטור מצלמה חיצונית (Live Feed):",
+            font=("Segoe UI", 13, "bold"),
+            text_color="#cbd5e1",
+        ).pack(anchor="e", padx=20, pady=(10, 4))
 
-        # פרטי משתמש והתנתקות מימין
-        right_group = ctk.CTkFrame(top_bar, fg_color="transparent")
-        right_group.pack(side="right", padx=24)
-
-        logout_btn = ctk.CTkButton(
-            right_group, text="התנתקות  ↪", width=114, height=36,
-            corner_radius=10, fg_color="#2a1219", hover_color="#3f1722",
-            border_width=1, border_color="#7f1d1d",
-            text_color="#fda4af", font=("Segoe UI", 12, "bold"),
-            command=lambda: self.on_click("Logout")
+        self.log_box = ctk.CTkTextbox(
+            self,
+            height=175,
+            fg_color="#090d16",
+            text_color="#e2e8f0",
+            font=("Consolas", 12),
+            corner_radius=10,
         )
-        logout_btn.pack(side="right", padx=(14, 0))
+        self.log_box.pack(fill="both", expand=True, padx=16, pady=(0, 16))
+        self.log_box.configure(state="disabled")
 
-        profile_chip = ctk.CTkFrame(
-            right_group, fg_color=self.card_bg, corner_radius=10,
-            border_width=1, border_color=self.border_subtle
-        )
-        profile_chip.pack(side="right")
+    def _append_log(self, message: str):
+        stamp = time.strftime("%H:%M:%S")
+        self.log_box.configure(state="normal")
+        self.log_box.insert("end", f"[{stamp}] {message}\n")
+        self.log_box.see("end")
+        self.log_box.configure(state="disabled")
 
-        ctk.CTkLabel(
-            profile_chip,
-            text=f"👤  {self.username}   •   {self.role}",
-            font=("Segoe UI", 12, "bold"), text_color=self.text_primary
-        ).pack(padx=14, pady=7)
-
-        # --- 2. סרגל ניווט תחתון מודרני ---
-        bottom_bar = ctk.CTkFrame(
-            self.root, fg_color=self.panel_dark, height=62,
-            corner_radius=0, border_width=1, border_color=self.border_subtle
-        )
-        bottom_bar.pack(fill="x", side="bottom")
-        bottom_bar.pack_propagate(False)
-
-        nav_box = ctk.CTkFrame(bottom_bar, fg_color="transparent")
-        nav_box.pack(expand=True)
-
-        nav_items = [
-            ("👤  פרופיל", False),
-            ("🔔  התראות", False),
-            ("⚙️  הגדרות", False),
-            ("🏠  בית", True)
-        ]
-
-        for label, is_active in nav_items:
-            btn = ctk.CTkButton(
-                nav_box, text=label, width=145, height=40,
-                corner_radius=10,
-                fg_color="#132b47" if is_active else "transparent",
-                hover_color="#173456" if is_active else "#182235",
-                border_width=1 if is_active else 0,
-                border_color="#1d4ed8" if is_active else self.panel_dark,
-                text_color=self.cyan_accent if is_active else self.text_secondary,
-                font=("Segoe UI", 13, "bold" if is_active else "normal"),
-                command=lambda name=label: self.on_click(f"Tab: {name.strip()}")
+    def test_server_connection(self):
+        if send_request is None:
+            self.server_status_label.configure(
+                text="סטטוס שרת TCP: tcp_client.py לא נמצא",
+                text_color="#f87171",
             )
-            btn.pack(side="left", padx=10)
+            self._append_log("שגיאה: לא ניתן לייבא send_request מ-tcp_client.py")
+            return
 
-        # --- 3. אזור מרכזי: באנר פתיחה + רשת 2x2 ---
-        workspace = ctk.CTkFrame(self.root, fg_color="transparent")
-        workspace.pack(fill="both", expand=True, padx=28, pady=20)
-
-        # באנר עליון קומפקטי ואלגנטי
-        hero_banner = ctk.CTkFrame(
-            workspace, fg_color=self.panel_dark, corner_radius=16,
-            border_width=1, border_color=self.border_subtle
+        self.server_status_label.configure(
+            text="סטטוס שרת TCP: בודק תקשורת...",
+            text_color="#fbbf24",
         )
-        hero_banner.pack(fill="x", pady=(0, 16))
+        self.update_idletasks()
 
-        hero_inner = ctk.CTkFrame(hero_banner, fg_color="transparent")
-        hero_inner.pack(fill="x", padx=22, pady=14)
-
-        ctk.CTkLabel(
-            hero_inner, text="לוח בקרה ראשי — ניהול מערכת צילום מאובטחת",
-            font=("Segoe UI", 19, "bold"), text_color=self.text_primary
-        ).pack(side="right")
-
-        ctk.CTkLabel(
-            hero_inner, text="סינון צילומים, תפעול מצלמה, יומן פעילות וגישה לקבצים מוצפנים",
-            font=("Segoe UI", 12), text_color=self.text_secondary
-        ).pack(side="left")
-
-        # רשת 2x2
-        grid = ctk.CTkFrame(workspace, fg_color="transparent")
-        grid.pack(fill="both", expand=True)
-
-        grid.columnconfigure(0, weight=1, uniform="c")
-        grid.columnconfigure(1, weight=1, uniform="c")
-        grid.rowconfigure(0, weight=1, uniform="r")
-        grid.rowconfigure(1, weight=1, uniform="r")
-
-        cards_config = [
-            (
-                0, 0, "01", "🔍",
-                "חיפוש וסינון מתקדם",
-                "Advanced Search & Filter",
-                "איתור מהיר של הקלטות ואירועים לפי טווח תאריכים, שעות ופרמטרים מותאמים.",
-                "סינון לפי תאריך ושעה",
-                "Search & Filter"
-            ),
-            (
-                0, 1, "02", "📹",
-                "פעולות מצלמה",
-                "Camera Operations",
-                "שליטה שוטפת במצלמה, בדיקת תקשורת מול השרת והפעלה או עצירה של צילום והקלטה.",
-                "תפעול וחיבור שרת",
-                "Camera Operations"
-            ),
-            (
-                1, 0, "03", "🛡️",
-                "יומן אבטחה מוגן",
-                "Security Logs",
-                "תיעוד מפורט ומוגן של התחברויות, פעולות משתמשים ואירועי גישה במערכת.",
-                "מעקב פעילות והרשאות",
-                "Security Logs"
-            ),
-            (
-                1, 1, "04", "🔐",
-                "צילומים מוצפנים",
-                "Encrypted Recordings",
-                "צפייה וניהול מבוקרים של קובצי וידאו השמורים בהצפנה ופתיחתם למשתמשים מורשים.",
-                "גישה לכספת המוצפנת",
-                "Encrypted Recordings"
+        try:
+            res = send_request("login", self.username, "")
+            code = res.get("code")
+            msg = res.get("message", "")
+            self.server_status_label.configure(
+                text=f"סטטוס שרת TCP: מחובר וזמין (קוד {code})",
+                text_color="#10b981",
             )
-        ]
+            self._append_log(f"חיבור לשרת תקין — תגובת שרת ({code}): {msg}")
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.server_status_label.configure(
+                text="סטטוס שרת TCP: אין תקשורת עם השרת",
+                text_color="#f87171",
+            )
+            self._append_log(f"שגיאת חיבור מול השרת: {exc}")
 
-        for r, c, num, icon, title_he, title_en, desc, tag, action in cards_config:
-            self.create_vault_card(grid, r, c, num, icon, title_he, title_en, desc, tag, action)
+    def toggle_remote_recording(self):
+        if not self.is_remote_recording:
+            self.is_remote_recording = True
+            self.recording_start_time = time.monotonic()
+            self.record_btn.configure(
+                text="⏹ עצור הקלטה חיצונית",
+                fg_color="#ef4444",
+                hover_color="#dc2626",
+                text_color="#ffffff",
+            )
+            self.cam_status_label.configure(
+                text="מצב מצלמה חיצונית: מקליטה ושולחת וידאו",
+                text_color="#f87171",
+            )
+            self._append_log(
+                f"נשלחה בקשה להפעלת הקלטה חיצונית על ידי {self.username} ({self.role})"
+            )
+            self._update_timer()
+        else:
+            self.is_remote_recording = False
+            if self.timer_job is not None:
+                self.after_cancel(self.timer_job)
+                self.timer_job = None
 
-    def create_vault_card(self, parent, row, col, num, icon, title_he, title_en, desc, tag, action_name):
-        card = ctk.CTkFrame(
-            parent, fg_color=self.card_bg, corner_radius=18,
-            border_width=1.5, border_color=self.border_subtle, cursor="hand2"
+            elapsed = 0
+            if self.recording_start_time is not None:
+                elapsed = int(time.monotonic() - self.recording_start_time)
+            self.recording_start_time = None
+
+            self.record_btn.configure(
+                text="▶ הפעל הקלטה חיצונית",
+                fg_color="#10b981",
+                hover_color="#059669",
+                text_color="#06110c",
+            )
+            self.cam_status_label.configure(
+                text="מצב מצלמה חיצונית: בהמתנה לקליטה / פקודות",
+                text_color="#10b981",
+            )
+            self._append_log(
+                f"הקלטה חיצונית הופסקה (משך קליטה: {elapsed} שניות) — מוכן להצפנה ושמירה"
+            )
+
+    def _update_timer(self):
+        if not self.is_remote_recording or self.recording_start_time is None:
+            return
+        elapsed = int(time.monotonic() - self.recording_start_time)
+        mins, secs = divmod(elapsed, 60)
+        self.timer_label.configure(text=f"זמן הקלטה חיצונית: {mins:02d}:{secs:02d}")
+        self.timer_job = self.after(1000, self._update_timer)
+
+    def request_remote_snapshot(self):
+        self.received_snapshots += 1
+        file_ref = f"remote_snap_{self.received_snapshots:03d}.enc"
+        self._append_log(
+            f"בקשת תמונה מהמצלמה/טלפון החיצוני נרשמה — יעד הצפנה: {file_ref}"
         )
-        card.grid(row=row, column=col, padx=10, pady=10, sticky="nsew")
 
-        # פס הדגשה עליון דק למראה מודולרי
-        top_accent = ctk.CTkFrame(card, fg_color="#1e3a5f", height=4, corner_radius=2)
-        top_accent.pack(fill="x", padx=18, pady=(14, 0))
-
-        # שורת כותרת: מספר מודול + כותרת באנגלית משמאל, אייקון וכותרת בעברית מימין
-        header_row = ctk.CTkFrame(card, fg_color="transparent")
-        header_row.pack(fill="x", padx=20, pady=(12, 6))
-
-        right_title = ctk.CTkFrame(header_row, fg_color="transparent")
-        right_title.pack(side="right")
-
-        icon_holder = ctk.CTkLabel(
-            header_row, text=icon, font=("Segoe UI", 24),
-            fg_color="#0f243d", text_color=self.cyan_accent,
-            width=48, height=48, corner_radius=12
-        )
-        icon_holder.pack(side="right", padx=(12, 0))
-
-        ctk.CTkLabel(
-            right_title, text=title_he,
-            font=("Segoe UI", 18, "bold"), text_color=self.text_primary
-        ).pack(anchor="e")
-
-        ctk.CTkLabel(
-            right_title, text=title_en,
-            font=("Segoe UI", 11, "bold"), text_color=self.cyan_accent
-        ).pack(anchor="e")
-
-        num_lbl = ctk.CTkLabel(
-            header_row, text=f"MOD // {num}",
-            font=("Consolas", 11, "bold"), text_color=self.text_secondary
-        )
-        num_lbl.pack(side="left", anchor="n")
-
-        # תיאור הפונקציה
-        desc_lbl = ctk.CTkLabel(
-            card, text=desc, font=("Segoe UI", 12),
-            text_color=self.text_secondary, justify="right", wraplength=410
-        )
-        desc_lbl.pack(anchor="e", padx=20, pady=(6, 12))
-
-        # שורה תחתונה בכרטיס: תגית שימוש + כפתור/סימן כניסה
-        footer_row = ctk.CTkFrame(card, fg_color="transparent")
-        footer_row.pack(fill="x", side="bottom", padx=20, pady=(0, 16))
-
-        tag_lbl = ctk.CTkLabel(
-            footer_row, text=tag, font=("Segoe UI", 11, "bold"),
-            text_color="#93c5fd", fg_color="#102542",
-            corner_radius=8, padx=10, pady=4
-        )
-        tag_lbl.pack(side="right")
-
-        enter_lbl = ctk.CTkLabel(
-            footer_row, text="← כניסה למודול",
-            font=("Segoe UI", 12, "bold"), text_color=self.cyan_accent
-        )
-        enter_lbl.pack(side="left")
-
-        def on_enter(_):
-            card.configure(fg_color=self.card_hover, border_color=self.border_glow)
-            top_accent.configure(fg_color=self.cyan_accent)
-            enter_lbl.configure(text_color="#ffffff")
-
-        def on_leave(_):
-            card.configure(fg_color=self.card_bg, border_color=self.border_subtle)
-            top_accent.configure(fg_color="#1e3a5f")
-            enter_lbl.configure(text_color=self.cyan_accent)
-
-        def on_press(_):
-            self.on_click(action_name)
-
-        widgets = [
-            card, top_accent, header_row, right_title, icon_holder,
-            num_lbl, desc_lbl, footer_row, tag_lbl, enter_lbl
-        ]
-        for child in right_title.winfo_children():
-            widgets.append(child)
-
-        for w in widgets:
-            w.bind("<Enter>", on_enter)
-            w.bind("<Leave>", on_leave)
-            w.bind("<Button-1>", on_press)
-
-    def on_click(self, name):
-        print(f"[Cyber Vault UI] נלחץ: {name}")
+    def _handle_back(self):
+        if self.timer_job is not None:
+            self.after_cancel(self.timer_job)
+            self.timer_job = None
+        self.is_remote_recording = False
+        self.on_back()
 
 
 if __name__ == "__main__":
+    ctk.set_appearance_mode("dark")
     root = ctk.CTk()
-    app = CyberVaultDashboardGUI(root)
+    root.geometry("920x560")
+    root.title("בדיקה — MOD // 02 Camera Operations (מצלמה חיצונית)")
+
+    container = ctk.CTkFrame(root, fg_color="#090d16")
+    container.pack(fill="both", expand=True, padx=12, pady=12)
+
+    def show_home():
+        for widget in container.winfo_children():
+            widget.destroy()
+        home_frame = ctk.CTkFrame(container, fg_color="#101726", corner_radius=14)
+        home_frame.pack(fill="both", expand=True)
+        ctk.CTkLabel(
+            home_frame,
+            text="לוח בקרה (סימולציה לבדיקה)",
+            font=("Segoe UI", 18, "bold"),
+            text_color="#e2e8f0",
+        ).pack(pady=(60, 16))
+        ctk.CTkButton(
+            home_frame,
+            text="כניסה למודול MOD // 02 — פעולות מצלמה",
+            font=("Segoe UI", 14, "bold"),
+            height=42,
+            command=open_camera_mod,
+        ).pack()
+
+    def open_camera_mod():
+        for widget in container.winfo_children():
+            widget.destroy()
+        view = CameraOperationsView(
+            container,
+            username="admin",
+            role="admin",
+            on_back=show_home,
+        )
+        view.pack(fill="both", expand=True)
+
+    show_home()
     root.mainloop()
