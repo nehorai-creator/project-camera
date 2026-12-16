@@ -1,55 +1,482 @@
-import json  # מייבא מודול JSON לעבודה עם מבני נתונים במידת הצורך
-import os  # מייבא את מודול מערכת ההפעלה לעבודה עם נתיבי קבצים ובדיקת קיום קבצים
-import time  # מייבא את מודול הזמן למדידת זמן הקלטה מדומה וחותמות זמן ביומן
-import customtkinter as ctk  # מייבא את ספריית customtkinter לבניית ממשק משתמש גרפי מודרני
-from tcp_client import send_request  # מייבא את הפונקציה לשליחת בקשות TCP לשרת
+import os
+import sys
 
-try:  # פותח בלוק ניסיון לייבוא ספריית Pillow לעיבוד תמונות
-    from PIL import Image  # מייבא את המחלקה Image לצורך פתיחה ושינוי גודל של תמונת הלוגו
-    HAS_PIL = True  # מגדיר דגל שמציין שספריית Pillow זמינה לשימוש
-except ImportError:  # תופס שגיאה במקרה שספריית Pillow אינה מותקנת בסביבה
-    HAS_PIL = False  # מגדיר דגל שמציין שספריית Pillow אינה זמינה ולכן הלוגו לא ייטען
+# מוסיף אוטומטית את תיקיית האב ותיקיית הקובץ הנוכחי לנתיב החיפוש של פייתון
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+PARENT_DIR = os.path.abspath(os.path.join(CURRENT_DIR, ".."))
+for _path in (CURRENT_DIR, PARENT_DIR):
+    if _path and _path not in sys.path:
+        sys.path.insert(0, _path)
 
-ctk.set_appearance_mode("dark")  # מגדיר את ערכת הנושא הכללית של האפליקציה למצב כהה (Dark Mode)
-ctk.set_default_color_theme("blue")  # מגדיר את ערכת הצבעים הבסיסית של רכיבי הממשק לכחול
+import json
+import random
+import time
+import customtkinter as ctk
+from tcp_client import send_request
 
-# פלטת צבעים אחידה למסך ההזדהות וללוח הבקרה
-BG_OBSIDIAN = "#090d16"  # צבע רקע ראשי כהה מאוד (אובסידיאן) עבור החלון
-PANEL_DARK = "#101726"  # צבע רקע לפאנלים עליונים ותחתונים
-CARD_BG = "#131c2e"  # צבע רקע של כרטיסי התוכן והטופס
-CARD_HOVER = "#18243b"  # צבע רקע של כרטיס או כפתור בעת ריחוף העכבר מעליו
-INPUT_BG = "#0c1322"  # צבע רקע של שדות הקלט (שם משתמש וסיסמה)
-BORDER_SUBTLE = "#22314d"  # צבע מסגרת עדין להפרדה בין אלמנטים
-BORDER_GLOW = "#38bdf8"  # צבע מסגרת זוהרת (תכלת) להדגשה במעבר עכבר או בכפתור ראשי
-CYAN_ACCENT = "#38bdf8"  # צבע הדגשה משני בגוון ציאן/תכלת
-BLUE_ACCENT = "#2563eb"  # צבע הדגשה ראשי בגוון כחול לכפתורים פעילים
-EMERALD = "#10b981"  # צבע ירוק אזמרגד להודעות הצלחה וחיווי חיבור מאובטח
-TEXT_PRIMARY = "#f8fafc"  # צבע טקסט ראשי בהיר לקריאות גבוהה על רקע כהה
-TEXT_SECONDARY = "#94a3b8"  # צבע טקסט משני אפרפר לתיאורים וכותרות משנה
+try:
+    from PIL import Image
+    HAS_PIL = True
+except ImportError:
+    HAS_PIL = False
+
+ctk.set_appearance_mode("dark")
+ctk.set_default_color_theme("blue")
+
+BG_OBSIDIAN = "#090d16"
+PANEL_DARK = "#101726"
+CARD_BG = "#131c2e"
+CARD_HOVER = "#18243b"
+INPUT_BG = "#0c1322"
+BORDER_SUBTLE = "#22314d"
+BORDER_GLOW = "#38bdf8"
+CYAN_ACCENT = "#38bdf8"
+BLUE_ACCENT = "#2563eb"
+EMERALD = "#10b981"
+TEXT_PRIMARY = "#f8fafc"
+TEXT_SECONDARY = "#94a3b8"
 
 
-class CameraOperationsView(ctk.CTkFrame):  # מסך שליטה, בקרה וניטור במצב סימולציה (MOD // 02)
-    def __init__(self, parent, username: str, role: str, on_back=None):
+def build_initial_sim_media():
+    today = time.strftime("%Y-%m-%d")
+    return [
+        {
+            "id": 1,
+            "filename": "cam_gate_001.mp4.enc",
+            "media_type": "video",
+            "source": "מצלמה מקומית",
+            "timestamp": f"{today} 08:15:10",
+            "duration": "00:18",
+            "size_mb": "14.2 MB",
+            "encryption": "AES-256",
+        },
+        {
+            "id": 2,
+            "filename": "phone_img_002.jpg.enc",
+            "media_type": "image",
+            "source": "טלפון נייד",
+            "timestamp": f"{today} 09:05:42",
+            "duration": "-",
+            "size_mb": "2.4 MB",
+            "encryption": "AES-256",
+        },
+        {
+            "id": 3,
+            "filename": "phone_vid_003.mp4.enc",
+            "media_type": "video",
+            "source": "טלפון נייד",
+            "timestamp": f"{today} 11:30:00",
+            "duration": "00:34",
+            "size_mb": "26.8 MB",
+            "encryption": "AES-256",
+        },
+        {
+            "id": 4,
+            "filename": "cam_desk_004.jpg.enc",
+            "media_type": "image",
+            "source": "מצלמה מקומית",
+            "timestamp": f"{today} 13:45:19",
+            "duration": "-",
+            "size_mb": "1.9 MB",
+            "encryption": "AES-256",
+        },
+    ]
+
+
+class AdvancedSearchView(ctk.CTkFrame):
+    def __init__(self, parent, username: str, role: str, media_items: list, on_back=None):
         super().__init__(parent, fg_color=PANEL_DARK, corner_radius=16, border_width=1, border_color=BORDER_SUBTLE)
         self.username = username
         self.role = role
+        self.media_items = media_items
         self.on_back = on_back
+        self.selected_item = None
+
+        today = time.strftime("%Y-%m-%d")
+        self.from_date_var = ctk.StringVar(value=today)
+        self.from_time_var = ctk.StringVar(value="00:00")
+        self.to_date_var = ctk.StringVar(value=today)
+        self.to_time_var = ctk.StringVar(value="23:59")
+        self.type_filter_var = ctk.StringVar(value="הכל")
+        self.source_filter_var = ctk.StringVar(value="הכל")
+        self.sort_order_var = ctk.StringVar(value="מהחדש לישן")
+
+        self._build_ui()
+        self.apply_filters()
+
+    def _build_ui(self):
+        top_bar = ctk.CTkFrame(self, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=BORDER_SUBTLE)
+        top_bar.pack(fill="x", padx=18, pady=(14, 10))
+
+        back_btn = ctk.CTkButton(
+            top_bar,
+            text="← חזרה ללוח הבקרה",
+            fg_color="#1e293b",
+            hover_color="#334155",
+            text_color=TEXT_PRIMARY,
+            font=("Segoe UI", 12, "bold"),
+            width=155,
+            height=36,
+            corner_radius=10,
+            command=self._handle_back,
+        )
+        back_btn.pack(side="right", padx=14, pady=10)
+
+        title_box = ctk.CTkFrame(top_bar, fg_color="transparent")
+        title_box.pack(side="left", padx=14, pady=8)
+
+        ctk.CTkLabel(
+            title_box,
+            text="MOD // 01 — חיפוש וסינון מתקדם [סימולציה]",
+            font=("Segoe UI", 18, "bold"),
+            text_color=CYAN_ACCENT,
+        ).pack(anchor="w")
+
+        ctk.CTkLabel(
+            title_box,
+            text=f"איתור תמונות וסרטונים מוצפנים לפי טווח תאריכים ושעות  •  משתמש: {self.username} ({self.role})",
+            font=("Segoe UI", 12),
+            text_color=TEXT_SECONDARY,
+        ).pack(anchor="w")
+
+        filter_panel = ctk.CTkFrame(self, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=BORDER_SUBTLE)
+        filter_panel.pack(fill="x", padx=18, pady=(0, 10))
+
+        row1 = ctk.CTkFrame(filter_panel, fg_color="transparent")
+        row1.pack(fill="x", padx=14, pady=(10, 6))
+
+        self._build_labeled_entry(row1, "מתאריך (YYYY-MM-DD)", self.from_date_var, 130)
+        self._build_labeled_entry(row1, "משעה (HH:MM)", self.from_time_var, 95)
+        self._build_labeled_entry(row1, "עד תאריך (YYYY-MM-DD)", self.to_date_var, 130)
+        self._build_labeled_entry(row1, "עד שעה (HH:MM)", self.to_time_var, 95)
+
+        row2 = ctk.CTkFrame(filter_panel, fg_color="transparent")
+        row2.pack(fill="x", padx=14, pady=(4, 12))
+
+        self._build_labeled_menu(row2, "סוג מדיה", self.type_filter_var, ["הכל", "תמונות בלבד", "סרטונים בלבד"], 145)
+        self._build_labeled_menu(row2, "מקור צילום", self.source_filter_var, ["הכל", "טלפון נייד", "מצלמה מקומית"], 150)
+        self._build_labeled_menu(row2, "מיון תוצאות", self.sort_order_var, ["מהחדש לישן", "מהישן לחדש"], 135)
+
+        btns_box = ctk.CTkFrame(row2, fg_color="transparent")
+        btns_box.pack(side="left", anchor="s", pady=(16, 0))
+
+        ctk.CTkButton(
+            btns_box,
+            text="🔍 סנן תוצאות",
+            fg_color=BLUE_ACCENT,
+            hover_color="#1d4ed8",
+            border_width=1,
+            border_color=BORDER_GLOW,
+            text_color="#ffffff",
+            font=("Segoe UI", 12, "bold"),
+            width=125,
+            height=34,
+            corner_radius=10,
+            command=self.apply_filters,
+        ).pack(side="left", padx=(0, 8))
+
+        ctk.CTkButton(
+            btns_box,
+            text="איפוס",
+            fg_color="#1e293b",
+            hover_color="#334155",
+            text_color=TEXT_PRIMARY,
+            font=("Segoe UI", 12, "bold"),
+            width=80,
+            height=34,
+            corner_radius=10,
+            command=self.reset_filters,
+        ).pack(side="left")
+
+        content_area = ctk.CTkFrame(self, fg_color="transparent")
+        content_area.pack(fill="both", expand=True, padx=18, pady=(0, 14))
+
+        preview_card = ctk.CTkFrame(
+            content_area, width=320, fg_color=CARD_BG, corner_radius=12,
+            border_width=1, border_color=BORDER_SUBTLE
+        )
+        preview_card.pack(side="left", fill="y", padx=(0, 12))
+        preview_card.pack_propagate(False)
+
+        ctk.CTkLabel(
+            preview_card,
+            text="תצוגת פענוח [סימולציה]",
+            font=("Segoe UI", 14, "bold"),
+            text_color=CYAN_ACCENT,
+        ).pack(anchor="e", padx=16, pady=(14, 8))
+
+        self.preview_screen = ctk.CTkFrame(
+            preview_card, height=130, fg_color=BG_OBSIDIAN, corner_radius=10,
+            border_width=1, border_color=BORDER_SUBTLE
+        )
+        self.preview_screen.pack(fill="x", padx=14, pady=(0, 10))
+        self.preview_screen.pack_propagate(False)
+
+        self.preview_icon_lbl = ctk.CTkLabel(
+            self.preview_screen,
+            text="🔐",
+            font=("Segoe UI", 30),
+            text_color=CYAN_ACCENT,
+        )
+        self.preview_icon_lbl.pack(pady=(22, 4))
+
+        self.preview_hint_lbl = ctk.CTkLabel(
+            self.preview_screen,
+            text="בחר פריט מהרשימה לצפייה",
+            font=("Segoe UI", 12, "bold"),
+            text_color=TEXT_SECONDARY,
+        )
+        self.preview_hint_lbl.pack()
+
+        self.preview_details_lbl = ctk.CTkLabel(
+            preview_card,
+            text="לא נבחר קובץ להצגה.",
+            font=("Segoe UI", 12),
+            text_color=TEXT_PRIMARY,
+            justify="right",
+            wraplength=285,
+        )
+        self.preview_details_lbl.pack(anchor="e", padx=16, pady=(2, 10))
+
+        self.decrypt_sim_btn = ctk.CTkButton(
+            preview_card,
+            text="🔓 הדמה פענוח והצגה",
+            fg_color=EMERALD,
+            hover_color="#059669",
+            text_color="#06110c",
+            font=("Segoe UI", 12, "bold"),
+            height=36,
+            corner_radius=10,
+            state="disabled",
+            command=self.simulate_decrypt_preview,
+        )
+        self.decrypt_sim_btn.pack(fill="x", side="bottom", padx=14, pady=14)
+
+        results_wrapper = ctk.CTkFrame(
+            content_area, fg_color=CARD_BG, corner_radius=12,
+            border_width=1, border_color=BORDER_SUBTLE
+        )
+        results_wrapper.pack(side="right", fill="both", expand=True)
+
+        results_header = ctk.CTkFrame(results_wrapper, fg_color="transparent")
+        results_header.pack(fill="x", padx=16, pady=(12, 6))
+
+        self.results_count_lbl = ctk.CTkLabel(
+            results_header,
+            text="נמצאו 0 פריטים",
+            font=("Segoe UI", 13, "bold"),
+            text_color=TEXT_PRIMARY,
+        )
+        self.results_count_lbl.pack(side="right")
+
+        self.filter_status_lbl = ctk.CTkLabel(
+            results_header,
+            text="סינון פעיל בזיכרון הסימולציה",
+            font=("Segoe UI", 11),
+            text_color=EMERALD,
+        )
+        self.filter_status_lbl.pack(side="left")
+
+        self.results_scroll = ctk.CTkScrollableFrame(
+            results_wrapper, fg_color=BG_OBSIDIAN, corner_radius=10
+        )
+        self.results_scroll.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+
+    def _build_labeled_entry(self, parent, label_text, variable, width):
+        box = ctk.CTkFrame(parent, fg_color="transparent")
+        box.pack(side="right", padx=(10, 0))
+        ctk.CTkLabel(
+            box, text=label_text, font=("Segoe UI", 11, "bold"), text_color=TEXT_SECONDARY
+        ).pack(anchor="e", pady=(0, 2))
+        ctk.CTkEntry(
+            box, textvariable=variable, width=width, height=32,
+            fg_color=INPUT_BG, border_color=BORDER_SUBTLE,
+            text_color=TEXT_PRIMARY, font=("Consolas", 12), justify="center"
+        ).pack()
+
+    def _build_labeled_menu(self, parent, label_text, variable, values, width):
+        box = ctk.CTkFrame(parent, fg_color="transparent")
+        box.pack(side="right", padx=(10, 0))
+        ctk.CTkLabel(
+            box, text=label_text, font=("Segoe UI", 11, "bold"), text_color=TEXT_SECONDARY
+        ).pack(anchor="e", pady=(0, 2))
+        ctk.CTkOptionMenu(
+            box, variable=variable, values=values, width=width, height=32,
+            fg_color=INPUT_BG, button_color="#1e3a5f", button_hover_color="#2563eb",
+            text_color=TEXT_PRIMARY, font=("Segoe UI", 12)
+        ).pack()
+
+    def reset_filters(self):
+        today = time.strftime("%Y-%m-%d")
+        self.from_date_var.set(today)
+        self.from_time_var.set("00:00")
+        self.to_date_var.set(today)
+        self.to_time_var.set("23:59")
+        self.type_filter_var.set("הכל")
+        self.source_filter_var.set("הכל")
+        self.sort_order_var.set("מהחדש לישן")
+        self.apply_filters()
+
+    def apply_filters(self):
+        from_dt = f"{self.from_date_var.get().strip()} {self.from_time_var.get().strip()}:00"
+        to_dt = f"{self.to_date_var.get().strip()} {self.to_time_var.get().strip()}:59"
+        selected_type = self.type_filter_var.get()
+        selected_source = self.source_filter_var.get()
+        newest_first = self.sort_order_var.get() == "מהחדש לישן"
+
+        filtered = []
+        for item in self.media_items:
+            ts = item["timestamp"]
+            if from_dt and ts < from_dt:
+                continue
+            if to_dt and ts > to_dt:
+                continue
+            if selected_type == "תמונות בלבד" and item["media_type"] != "image":
+                continue
+            if selected_type == "סרטונים בלבד" and item["media_type"] != "video":
+                continue
+            if selected_source != "הכל" and item["source"] != selected_source:
+                continue
+            filtered.append(item)
+
+        filtered.sort(key=lambda x: x["timestamp"], reverse=newest_first)
+        self._render_results(filtered)
+
+    def _render_results(self, items):
+        for child in self.results_scroll.winfo_children():
+            child.destroy()
+
+        self.results_count_lbl.configure(text=f"נמצאו {len(items)} פריטים מוצפנים")
+
+        if not items:
+            ctk.CTkLabel(
+                self.results_scroll,
+                text="לא נמצאו תמונות או סרטונים בטווח הסינון שנבחר.",
+                font=("Segoe UI", 13),
+                text_color=TEXT_SECONDARY,
+            ).pack(pady=40)
+            return
+
+        for item in items:
+            is_video = item["media_type"] == "video"
+            icon = "🎬" if is_video else "🖼️"
+            type_he = "סרטון וידאו" if is_video else "תמונה"
+
+            row_card = ctk.CTkFrame(
+                self.results_scroll, fg_color=CARD_BG, corner_radius=10,
+                border_width=1, border_color=BORDER_SUBTLE, cursor="hand2"
+            )
+            row_card.pack(fill="x", padx=6, pady=5)
+
+            right_info = ctk.CTkFrame(row_card, fg_color="transparent")
+            right_info.pack(side="right", padx=12, pady=8)
+
+            ctk.CTkLabel(
+                right_info,
+                text=f"{icon}  {item['filename']}   [{type_he}]",
+                font=("Segoe UI", 13, "bold"),
+                text_color=TEXT_PRIMARY,
+            ).pack(anchor="e")
+
+            ctk.CTkLabel(
+                right_info,
+                text=f"מקור: {item['source']}  •  תאריך ושעה: {item['timestamp']}  •  גודל: {item['size_mb']}",
+                font=("Segoe UI", 11),
+                text_color=TEXT_SECONDARY,
+            ).pack(anchor="e")
+
+            left_actions = ctk.CTkFrame(row_card, fg_color="transparent")
+            left_actions.pack(side="left", padx=12, pady=8)
+
+            ctk.CTkLabel(
+                left_actions,
+                text=item["encryption"],
+                font=("Consolas", 11, "bold"),
+                text_color=EMERALD,
+                fg_color="#072923",
+                corner_radius=6,
+                padx=8,
+                pady=3,
+            ).pack(side="top", pady=(0, 4))
+
+            ctk.CTkButton(
+                left_actions,
+                text="בחר לצפייה",
+                fg_color="#1e3a5f",
+                hover_color="#2563eb",
+                text_color=TEXT_PRIMARY,
+                font=("Segoe UI", 11, "bold"),
+                width=92,
+                height=26,
+                corner_radius=8,
+                command=lambda it=item: self.select_item(it),
+            ).pack(side="bottom")
+
+    def select_item(self, item):
+        self.selected_item = item
+        is_video = item["media_type"] == "video"
+        self.preview_icon_lbl.configure(text="🎬" if is_video else "🖼️")
+        self.preview_hint_lbl.configure(
+            text="מוכן לפענוח בזיכרון (סימולציה)",
+            text_color=CYAN_ACCENT,
+        )
+        duration_line = f"\nמשך סרטון: {item['duration']}" if is_video else ""
+        self.preview_details_lbl.configure(
+            text=(
+                f"קובץ: {item['filename']}\n"
+                f"מקור: {item['source']}\n"
+                f"זמן צילום: {item['timestamp']}\n"
+                f"גודל: {item['size_mb']} | הצפנה: {item['encryption']}"
+                f"{duration_line}"
+            )
+        )
+        self.decrypt_sim_btn.configure(state="normal")
+
+    def simulate_decrypt_preview(self):
+        if not self.selected_item:
+            return
+        is_video = self.selected_item["media_type"] == "video"
+        self.preview_icon_lbl.configure(text="▶️" if is_video else "✅")
+        self.preview_hint_lbl.configure(
+            text=(
+                f"[SIMULATION] מנגן סרטון מפוענח ({self.selected_item['duration']})"
+                if is_video else
+                "[SIMULATION] התמונה פוענחה בהצלחה בזיכרון"
+            ),
+            text_color=EMERALD,
+        )
+        self.filter_status_lbl.configure(
+            text=f"תועד ביומן: צפייה ב-{self.selected_item['filename']} ע\"י {self.username}"
+        )
+
+    def _handle_back(self):
+        if callable(self.on_back):
+            self.on_back()
+
+
+class CameraOperationsView(ctk.CTkFrame):
+    def __init__(self, parent, username: str, role: str, media_items: list, on_back=None, on_open_search=None):
+        super().__init__(parent, fg_color=PANEL_DARK, corner_radius=16, border_width=1, border_color=BORDER_SUBTLE)
+        self.username = username
+        self.role = role
+        self.media_items = media_items
+        self.on_back = on_back
+        self.on_open_search = on_open_search
 
         self.is_sim_recording = False
         self.recording_start_time = None
         self.timer_job = None
-        self.sim_snapshots_count = 0
+        self.source_var = ctk.StringVar(value="טלפון נייד")
 
         self._build_ui()
         self.bind("<Destroy>", self._on_destroy, add="+")
         self._append_log(
-            f"[SIMULATION] MOD // 02 נפתח עבור {self.username} ({self.role}) — מצב הדמיה פעיל"
+            f"[SIMULATION] MOD // 02 נפתח עבור {self.username} ({self.role}) — מוכן לקליטת תמונות וסרטונים"
         )
 
     def _build_ui(self):
-        # סרגל כותרת פנימי + חזרה ללוח הבקרה
         top_bar = ctk.CTkFrame(self, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=BORDER_SUBTLE)
-        top_bar.pack(fill="x", padx=18, pady=(16, 10))
+        top_bar.pack(fill="x", padx=18, pady=(14, 8))
 
         back_btn = ctk.CTkButton(
             top_bar,
@@ -77,22 +504,55 @@ class CameraOperationsView(ctk.CTkFrame):  # מסך שליטה, בקרה וני�
 
         ctk.CTkLabel(
             title_box,
-            text=f"מקור: סימולציית מצלמה / טלפון  •  משתמש: {self.username} ({self.role})",
+            text=f"קליטת תמונות וסרטונים לאפליקציית המחשב  •  משתמש: {self.username} ({self.role})",
             font=("Segoe UI", 12),
             text_color=TEXT_SECONDARY,
         ).pack(anchor="w")
 
-        # חיווי מצב סימולציה ומונה הקלטה
+        source_bar = ctk.CTkFrame(self, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=BORDER_SUBTLE)
+        source_bar.pack(fill="x", padx=18, pady=6)
+
+        ctk.CTkLabel(
+            source_bar,
+            text="מקור קליטה בסימולציה:",
+            font=("Segoe UI", 13, "bold"),
+            text_color=TEXT_PRIMARY,
+        ).pack(side="right", padx=(14, 8), pady=10)
+
+        ctk.CTkSegmentedButton(
+            source_bar,
+            values=["טלפון נייד", "מצלמה מקומית"],
+            variable=self.source_var,
+            selected_color=BLUE_ACCENT,
+            selected_hover_color="#1d4ed8",
+            unselected_color=INPUT_BG,
+            font=("Segoe UI", 12, "bold"),
+        ).pack(side="right", padx=6, pady=10)
+
+        ctk.CTkButton(
+            source_bar,
+            text="🔍 מעבר לחיפוש וסינון (MOD 01)",
+            fg_color="#102542",
+            hover_color="#1e3a5f",
+            border_width=1,
+            border_color=BORDER_SUBTLE,
+            text_color=CYAN_ACCENT,
+            font=("Segoe UI", 12, "bold"),
+            height=32,
+            corner_radius=8,
+            command=self._handle_open_search,
+        ).pack(side="left", padx=14, pady=10)
+
         status_frame = ctk.CTkFrame(self, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=BORDER_SUBTLE)
-        status_frame.pack(fill="x", padx=18, pady=8)
+        status_frame.pack(fill="x", padx=18, pady=6)
 
         self.cam_status_label = ctk.CTkLabel(
             status_frame,
-            text="מצב מצלמה (סימולציה): בהמתנה להדמיה",
+            text="מצב קליטה (סימולציה): בהמתנה לצילום או סרטון",
             font=("Segoe UI", 14, "bold"),
             text_color=EMERALD,
         )
-        self.cam_status_label.pack(side="right", padx=16, pady=12)
+        self.cam_status_label.pack(side="right", padx=16, pady=10)
 
         self.timer_label = ctk.CTkLabel(
             status_frame,
@@ -100,7 +560,7 @@ class CameraOperationsView(ctk.CTkFrame):  # מסך שליטה, בקרה וני�
             font=("Consolas", 14, "bold"),
             text_color=TEXT_PRIMARY,
         )
-        self.timer_label.pack(side="left", padx=16, pady=12)
+        self.timer_label.pack(side="left", padx=16, pady=10)
 
         self.server_status_label = ctk.CTkLabel(
             self,
@@ -108,15 +568,14 @@ class CameraOperationsView(ctk.CTkFrame):  # מסך שליטה, בקרה וני�
             font=("Segoe UI", 12),
             text_color=TEXT_SECONDARY,
         )
-        self.server_status_label.pack(anchor="e", padx=22, pady=(0, 8))
+        self.server_status_label.pack(anchor="e", padx=22, pady=(0, 6))
 
-        # כפתורי סימולציה ובדיקת שרת
         actions_frame = ctk.CTkFrame(self, fg_color="transparent")
-        actions_frame.pack(fill="x", padx=18, pady=6)
+        actions_frame.pack(fill="x", padx=18, pady=4)
 
         self.record_btn = ctk.CTkButton(
             actions_frame,
-            text="▶ הפעל סימולציית הקלטה",
+            text="▶ הפעל סימולציית סרטון",
             fg_color=EMERALD,
             hover_color="#059669",
             text_color="#06110c",
@@ -129,7 +588,7 @@ class CameraOperationsView(ctk.CTkFrame):  # מסך שליטה, בקרה וני�
 
         self.snapshot_btn = ctk.CTkButton(
             actions_frame,
-            text="📷 הדמה צילום תמונה",
+            text="📷 הדמה קליטת תמונה",
             fg_color="#0284c7",
             hover_color="#0369a1",
             text_color="#ffffff",
@@ -155,17 +614,16 @@ class CameraOperationsView(ctk.CTkFrame):  # מסך שליטה, בקרה וני�
         )
         self.ping_btn.pack(side="left", expand=True, fill="x", padx=(6, 0))
 
-        # יומן פעולות חי לסימולציה
         ctk.CTkLabel(
             self,
-            text="יומן פעולות וניטור [מצב סימולציה]:",
+            text="יומן העברה והצפנה [מצב סימולציה]:",
             font=("Segoe UI", 13, "bold"),
             text_color="#cbd5e1",
-        ).pack(anchor="e", padx=22, pady=(8, 4))
+        ).pack(anchor="e", padx=22, pady=(6, 4))
 
         self.log_box = ctk.CTkTextbox(
             self,
-            height=160,
+            height=135,
             fg_color=BG_OBSIDIAN,
             text_color=TEXT_PRIMARY,
             border_width=1,
@@ -173,7 +631,7 @@ class CameraOperationsView(ctk.CTkFrame):  # מסך שליטה, בקרה וני�
             font=("Consolas", 12),
             corner_radius=10,
         )
-        self.log_box.pack(fill="both", expand=True, padx=18, pady=(0, 16))
+        self.log_box.pack(fill="both", expand=True, padx=18, pady=(0, 14))
         self.log_box.configure(state="disabled")
 
     def _append_log(self, message: str):
@@ -213,44 +671,65 @@ class CameraOperationsView(ctk.CTkFrame):  # מסך שליטה, בקרה וני�
             self._append_log(f"[SIMULATION] שגיאת תקשורת מול השרת: {exc}")
 
     def toggle_sim_recording(self):
+        source = self.source_var.get()
         if not self.is_sim_recording:
             self.is_sim_recording = True
             self.recording_start_time = time.monotonic()
             self.timer_label.configure(text="זמן הקלטה מדומה: 00:00")
             self.record_btn.configure(
-                text="⏹ עצור סימולציית הקלטה",
+                text="⏹ עצור ושלח סרטון לאפליקציה",
                 fg_color="#ef4444",
                 hover_color="#dc2626",
                 text_color="#ffffff",
             )
             self.cam_status_label.configure(
-                text="מצב מצלמה (סימולציה): מדמה הקלטת וידאו",
+                text=f"מצב קליטה ({source}): מדמה הקלטת סרטון...",
                 text_color="#f87171",
             )
             self._append_log(
-                f"[SIMULATION] התחלת הדמיית הקלטה עבור {self.username} ({self.role})"
+                f"[SIMULATION] התחלת הקלטת סרטון ממקור '{source}'..."
             )
             self._update_timer()
         else:
             self._stop_timer()
-            elapsed = 0
+            elapsed = 1
             if self.recording_start_time is not None:
-                elapsed = int(time.monotonic() - self.recording_start_time)
+                elapsed = max(1, int(time.monotonic() - self.recording_start_time))
             self.is_sim_recording = False
             self.recording_start_time = None
 
+            mins, secs = divmod(elapsed, 60)
+            duration_str = f"{mins:02d}:{secs:02d}"
+            next_id = len(self.media_items) + 1
+            prefix = "phone_vid" if source == "טלפון נייד" else "cam_vid"
+            sim_name = f"{prefix}_{next_id:03d}.mp4.enc"
+            size_mb = f"{round(elapsed * 0.85 + 1.2, 1)} MB"
+
+            self.media_items.append(
+                {
+                    "id": next_id,
+                    "filename": sim_name,
+                    "media_type": "video",
+                    "source": source,
+                    "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "duration": duration_str,
+                    "size_mb": size_mb,
+                    "encryption": "AES-256",
+                }
+            )
+
             self.record_btn.configure(
-                text="▶ הפעל סימולציית הקלטה",
+                text="▶ הפעל סימולציית סרטון",
                 fg_color=EMERALD,
                 hover_color="#059669",
                 text_color="#06110c",
             )
             self.cam_status_label.configure(
-                text="מצב מצלמה (סימולציה): בהמתנה להדמיה",
+                text="מצב קליטה (סימולציה): בהמתנה לצילום או סרטון",
                 text_color=EMERALD,
             )
             self._append_log(
-                f"[SIMULATION] סיום הדמיית הקלטה (משך: {elapsed} שניות)"
+                f"[SIMULATION] סרטון התקבל ממקור '{source}' (Chunks) והוצפן -> {sim_name} ({size_mb})"
             )
 
     def _update_timer(self):
@@ -270,10 +749,26 @@ class CameraOperationsView(ctk.CTkFrame):  # מסך שליטה, בקרה וני�
             self.timer_job = None
 
     def simulate_snapshot(self):
-        self.sim_snapshots_count += 1
-        sim_name = f"sim_snap_{self.sim_snapshots_count:03d}.enc"
+        source = self.source_var.get()
+        next_id = len(self.media_items) + 1
+        prefix = "phone_img" if source == "טלפון נייד" else "cam_img"
+        sim_name = f"{prefix}_{next_id:03d}.jpg.enc"
+        size_mb = f"{round(random.uniform(1.4, 3.6), 1)} MB"
+
+        self.media_items.append(
+            {
+                "id": next_id,
+                "filename": sim_name,
+                "media_type": "image",
+                "source": source,
+                "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "duration": "-",
+                "size_mb": size_mb,
+                "encryption": "AES-256",
+            }
+        )
         self._append_log(
-            f"[SIMULATION] הדמיית קליטת תמונה נרשמה — יעד עתידי מוצפן: {sim_name}"
+            f"[SIMULATION] תמונה התקבלה ממקור '{source}' והוצפנה -> {sim_name} ({size_mb})"
         )
 
     def _on_destroy(self, _event=None):
@@ -286,6 +781,12 @@ class CameraOperationsView(ctk.CTkFrame):  # מסך שליטה, בקרה וני�
         if callable(self.on_back):
             self.on_back()
 
+    def _handle_open_search(self):
+        self.is_sim_recording = False
+        self._stop_timer()
+        if callable(self.on_open_search):
+            self.on_open_search()
+
 
 class CyberVaultDashboardGUI(ctk.CTkToplevel):
     def __init__(self, master, on_logout, username="מנהל", role="מנהל מערכת"):
@@ -294,6 +795,7 @@ class CyberVaultDashboardGUI(ctk.CTkToplevel):
         self.username = username
         self.role = role
         self.active_module_view = None
+        self.sim_media_items = build_initial_sim_media()
 
         self.title("ENC SECURE CAM — Command & Encrypted Vault")
         self.geometry("1040x700")
@@ -305,7 +807,6 @@ class CyberVaultDashboardGUI(ctk.CTkToplevel):
         self.focus_force()
 
     def setup_ui(self):
-        # --- 1. סרגל עליון ---
         top_bar = ctk.CTkFrame(
             self, fg_color=PANEL_DARK, height=74,
             corner_radius=0, border_width=1, border_color=BORDER_SUBTLE
@@ -371,7 +872,6 @@ class CyberVaultDashboardGUI(ctk.CTkToplevel):
             font=("Segoe UI", 12, "bold"), text_color=TEXT_PRIMARY
         ).pack(padx=14, pady=7)
 
-        # --- 2. סרגל ניווט תחתון ---
         bottom_bar = ctk.CTkFrame(
             self, fg_color=PANEL_DARK, height=62,
             corner_radius=0, border_width=1, border_color=BORDER_SUBTLE
@@ -403,7 +903,6 @@ class CyberVaultDashboardGUI(ctk.CTkToplevel):
             )
             btn.pack(side="left", padx=10)
 
-        # --- 3. אזור מרכזי ---
         self.workspace = ctk.CTkFrame(self, fg_color="transparent")
         self.workspace.pack(fill="both", expand=True, padx=28, pady=20)
 
@@ -570,19 +1069,34 @@ class CyberVaultDashboardGUI(ctk.CTkToplevel):
             w.bind("<Leave>", on_leave)
             w.bind("<Button-1>", on_press)
 
+    def open_search_and_filter(self):
+        self._clear_workspace()
+        self.active_module_view = AdvancedSearchView(
+            self.workspace,
+            username=self.username,
+            role=self.role,
+            media_items=self.sim_media_items,
+            on_back=self.render_home_view,
+        )
+        self.active_module_view.pack(fill="both", expand=True)
+
     def open_camera_operations(self):
         self._clear_workspace()
         self.active_module_view = CameraOperationsView(
             self.workspace,
             username=self.username,
             role=self.role,
+            media_items=self.sim_media_items,
             on_back=self.render_home_view,
+            on_open_search=self.open_search_and_filter,
         )
         self.active_module_view.pack(fill="both", expand=True)
 
     def on_click(self, name):
         print(f"[Cyber Vault UI] נלחץ: {name} | משתמש: {self.username} ({self.role})")
-        if name == "Camera Operations":
+        if name == "Search & Filter":
+            self.open_search_and_filter()
+        elif name == "Camera Operations":
             self.open_camera_operations()
         elif name == "Tab: 🏠  בית":
             self.render_home_view()
@@ -623,18 +1137,19 @@ class AuthApp(ctk.CTk):
     def _load_logo(self):
         if not HAS_PIL:
             return None
-        logo_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "image_0.png")
-        if not os.path.exists(logo_path):
-            return None
-        try:
-            pil_img = Image.open(logo_path)
-            target_w = 280
-            ratio = target_w / float(pil_img.size[0])
-            target_h = max(70, min(175, int(float(pil_img.size[1]) * ratio)))
-            return ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=(target_w, target_h))
-        except Exception as e:
-            print(f"Error loading logo: {e}")
-            return None
+        for folder in (CURRENT_DIR, PARENT_DIR):
+            logo_path = os.path.join(folder, "image_0.png")
+            if os.path.exists(logo_path):
+                try:
+                    pil_img = Image.open(logo_path)
+                    target_w = 280
+                    ratio = target_w / float(pil_img.size[0])
+                    target_h = max(70, min(175, int(float(pil_img.size[1]) * ratio)))
+                    return ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=(target_w, target_h))
+                except Exception as e:
+                    print(f"Error loading logo: {e}")
+                    return None
+        return None
 
     def _build_top_bar(self):
         top_bar = ctk.CTkFrame(
