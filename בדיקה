@@ -1,287 +1,312 @@
 import time
 import customtkinter as ctk
 
-try:
-    from tcp_client import send_request
-except ImportError:
-    send_request = None
+BG_OBSIDIAN = "#090d16"
+PANEL_DARK = "#101726"
+CARD_BG = "#131c2e"
+CARD_HOVER = "#18243b"
+INPUT_BG = "#0c1322"
+BORDER_SUBTLE = "#22314d"
+BORDER_GLOW = "#38bdf8"
+CYAN_ACCENT = "#38bdf8"
+BLUE_ACCENT = "#2563eb"
+EMERALD = "#10b981"
+TEXT_PRIMARY = "#f8fafc"
+TEXT_SECONDARY = "#94a3b8"
+
+SIM_VAULT_ITEMS = [
+    {
+        "file": "sim_vid_20260806_1545.enc",
+        "timestamp": "2026-08-06 15:45:00",
+        "kind": "וידאו מוצפן",
+        "source": "טלפון / מצלמה חיצונית",
+    },
+    {
+        "file": "sim_snap_20260806_1410.enc",
+        "timestamp": "2026-08-06 14:10:00",
+        "kind": "תמונה מוצפנת",
+        "source": "מצלמה חיצונית",
+    },
+    {
+        "file": "sim_snap_20260805_1820.enc",
+        "timestamp": "2026-08-05 18:20:00",
+        "kind": "תמונה מוצפנת",
+        "source": "טלפון / מצלמה חיצונית",
+    },
+    {
+        "file": "sim_vid_20260805_1405.enc",
+        "timestamp": "2026-08-05 14:05:00",
+        "kind": "וידאו מוצפן",
+        "source": "מצלמה חיצונית",
+    },
+]
 
 
-class CameraOperationsView(ctk.CTkFrame):
-    """מסך שליטה, בקרה וניטור מול מצלמה/טלפון חיצוני (MOD // 02)."""
+class EncryptedRecordingsView(ctk.CTkFrame):
+    """מסך גישה לכספת וצילומים מוצפנים במצב סימולציה (MOD // 04)."""
 
-    def __init__(self, parent, username: str, role: str, on_back):
-        super().__init__(parent, fg_color="#101726", corner_radius=14)
+    def __init__(self, parent, username: str, role: str, media_items=None, on_back=None):
+        super().__init__(
+            parent,
+            fg_color=PANEL_DARK,
+            corner_radius=16,
+            border_width=1,
+            border_color=BORDER_SUBTLE,
+        )
         self.username = username
         self.role = role
         self.on_back = on_back
-
-        self.is_remote_recording = False
-        self.recording_start_time = None
-        self.timer_job = None
-        self.received_snapshots = 0
+        source_list = media_items if media_items is not None else SIM_VAULT_ITEMS
+        self.items = [dict(x) for x in source_list]
+        self.selected_var = ctk.StringVar(
+            value=self.items[0]["file"] if self.items else "אין פריטים בסימולציה"
+        )
 
         self._build_ui()
         self._append_log(
-            f"MOD // 02 נפתח עבור {self.username} ({self.role}) — בקרה מול מצלמה חיצונית / טלפון"
+            f"[SIMULATION] MOD // 04 נפתח עבור {self.username} ({self.role}) — כספת מוצפנת במצב הדמיה"
         )
 
     def _build_ui(self):
-        # סרגל כותרת פנימי + חזרה ללוח הבקרה
-        top_bar = ctk.CTkFrame(self, fg_color="#131c2e", corner_radius=10)
-        top_bar.pack(fill="x", padx=16, pady=(16, 10))
+        top_bar = ctk.CTkFrame(
+            self,
+            fg_color=CARD_BG,
+            corner_radius=12,
+            border_width=1,
+            border_color=BORDER_SUBTLE,
+        )
+        top_bar.pack(fill="x", padx=18, pady=(16, 10))
 
         back_btn = ctk.CTkButton(
             top_bar,
             text="← חזרה ללוח הבקרה",
             fg_color="#1e293b",
             hover_color="#334155",
-            text_color="#e2e8f0",
+            text_color=TEXT_PRIMARY,
+            font=("Segoe UI", 12, "bold"),
             width=155,
+            height=36,
+            corner_radius=10,
             command=self._handle_back,
         )
-        back_btn.pack(side="right", padx=12, pady=10)
+        back_btn.pack(side="right", padx=14, pady=10)
 
         title_box = ctk.CTkFrame(top_bar, fg_color="transparent")
-        title_box.pack(side="left", padx=12, pady=8)
+        title_box.pack(side="left", padx=14, pady=8)
 
         ctk.CTkLabel(
             title_box,
-            text="MOD // 02 — פעולות מצלמה (שליטה ובקרה מרחוק)",
+            text="MOD // 04 — צילומים מוצפנים [סימולציה]",
             font=("Segoe UI", 18, "bold"),
-            text_color="#38bdf8",
+            text_color=CYAN_ACCENT,
         ).pack(anchor="w")
 
         ctk.CTkLabel(
             title_box,
-            text=f"מקור: מצלמה חיצונית / טלפון  •  משתמש: {self.username} ({self.role})",
+            text=f"גישה מבוקרת לקבצים מוצפנים (תמונות ווידאו)  •  משתמש: {self.username} ({self.role})",
             font=("Segoe UI", 12),
-            text_color="#94a3b8",
+            text_color=TEXT_SECONDARY,
         ).pack(anchor="w")
 
-        # חיווי מצב מצלמה חיצונית ומונה הקלטה מרחוק
-        status_frame = ctk.CTkFrame(self, fg_color="#131c2e", corner_radius=10)
-        status_frame.pack(fill="x", padx=16, pady=8)
-
-        self.cam_status_label = ctk.CTkLabel(
-            status_frame,
-            text="מצב מצלמה חיצונית: בהמתנה לקליטה / פקודות",
-            font=("Segoe UI", 14, "bold"),
-            text_color="#10b981",
-        )
-        self.cam_status_label.pack(side="right", padx=16, pady=12)
-
-        self.timer_label = ctk.CTkLabel(
-            status_frame,
-            text="זמן הקלטה חיצונית: 00:00",
-            font=("Consolas", 14, "bold"),
-            text_color="#e2e8f0",
-        )
-        self.timer_label.pack(side="left", padx=16, pady=12)
-
-        self.server_status_label = ctk.CTkLabel(
+        control_card = ctk.CTkFrame(
             self,
-            text="סטטוס שרת TCP (127.0.0.1:5000): לא נבדק עדיין",
-            font=("Segoe UI", 12),
-            text_color="#94a3b8",
+            fg_color=CARD_BG,
+            corner_radius=12,
+            border_width=1,
+            border_color=BORDER_SUBTLE,
         )
-        self.server_status_label.pack(anchor="e", padx=20, pady=(0, 8))
+        control_card.pack(fill="x", padx=18, pady=6)
 
-        # כפתורי בקרה מול המצלמה החיצונית והשרת
-        actions_frame = ctk.CTkFrame(self, fg_color="transparent")
-        actions_frame.pack(fill="x", padx=16, pady=8)
+        row_select = ctk.CTkFrame(control_card, fg_color="transparent")
+        row_select.pack(fill="x", padx=16, pady=(12, 8))
 
-        self.record_btn = ctk.CTkButton(
-            actions_frame,
-            text="▶ הפעל הקלטה חיצונית",
-            fg_color="#10b981",
-            hover_color="#059669",
-            text_color="#06110c",
-            font=("Segoe UI", 13, "bold"),
-            height=40,
-            command=self.toggle_remote_recording,
+        ctk.CTkLabel(
+            row_select,
+            text="בחר קובץ מוצפן מהכספת (סימולציה):",
+            font=("Segoe UI", 12, "bold"),
+            text_color=TEXT_PRIMARY,
+        ).pack(side="right")
+
+        values = [x["file"] for x in self.items] or ["אין פריטים בסימולציה"]
+        self.file_menu = ctk.CTkOptionMenu(
+            row_select,
+            values=values,
+            variable=self.selected_var,
+            fg_color=INPUT_BG,
+            button_color="#1e293b",
+            button_hover_color="#334155",
+            text_color=TEXT_PRIMARY,
+            font=("Consolas", 12),
+            width=300,
+            height=34,
+            command=lambda _val: self._on_file_selected(),
         )
-        self.record_btn.pack(side="right", expand=True, fill="x", padx=(0, 6))
+        self.file_menu.pack(side="right", padx=(8, 0))
 
-        self.snapshot_btn = ctk.CTkButton(
-            actions_frame,
-            text="📷 בקש תמונה מהמצלמה",
-            fg_color="#0284c7",
-            hover_color="#0369a1",
+        self.meta_label = ctk.CTkLabel(
+            row_select,
+            text="",
+            font=("Consolas", 11),
+            text_color=TEXT_SECONDARY,
+        )
+        self.meta_label.pack(side="left")
+
+        row_btns = ctk.CTkFrame(control_card, fg_color="transparent")
+        row_btns.pack(fill="x", padx=16, pady=(0, 14))
+
+        ctk.CTkButton(
+            row_btns,
+            text="🔓 פענח וצפה (סימולציה)",
+            fg_color=BLUE_ACCENT,
+            hover_color="#1d4ed8",
+            border_width=1,
+            border_color=BORDER_GLOW,
             text_color="#ffffff",
-            font=("Segoe UI", 13, "bold"),
-            height=40,
-            command=self.request_remote_snapshot,
-        )
-        self.snapshot_btn.pack(side="right", expand=True, fill="x", padx=6)
+            font=("Segoe UI", 12, "bold"),
+            height=38,
+            corner_radius=10,
+            command=self.simulate_decrypt_view,
+        ).pack(side="right", expand=True, fill="x", padx=(0, 8))
 
-        self.ping_btn = ctk.CTkButton(
-            actions_frame,
-            text="🔌 בדוק חיבור לשרת",
-            fg_color="#1e293b",
-            hover_color="#334155",
-            text_color="#38bdf8",
-            font=("Segoe UI", 13, "bold"),
-            height=40,
-            command=self.test_server_connection,
-        )
-        self.ping_btn.pack(side="left", expand=True, fill="x", padx=(6, 0))
+        ctk.CTkButton(
+            row_btns,
+            text="🗑 מחק פריט (בדיקת הרשאה)",
+            fg_color="#2a1219",
+            hover_color="#3f1722",
+            border_width=1,
+            border_color="#7f1d1d",
+            text_color="#fda4af",
+            font=("Segoe UI", 12, "bold"),
+            height=38,
+            corner_radius=10,
+            command=self.simulate_delete_item,
+        ).pack(side="left", expand=True, fill="x", padx=(8, 0))
 
-        # יומן פעולות חי וניטור קליטת מדיה
         ctk.CTkLabel(
             self,
-            text="יומן פעולות וניטור מצלמה חיצונית (Live Feed):",
+            text="יומן גישה והצפנה [מצב סימולציה]:",
             font=("Segoe UI", 13, "bold"),
             text_color="#cbd5e1",
-        ).pack(anchor="e", padx=20, pady=(10, 4))
+        ).pack(anchor="e", padx=22, pady=(8, 4))
 
         self.log_box = ctk.CTkTextbox(
             self,
             height=175,
-            fg_color="#090d16",
-            text_color="#e2e8f0",
+            fg_color=BG_OBSIDIAN,
+            text_color=TEXT_PRIMARY,
+            border_width=1,
+            border_color=BORDER_SUBTLE,
             font=("Consolas", 12),
             corner_radius=10,
         )
-        self.log_box.pack(fill="both", expand=True, padx=16, pady=(0, 16))
+        self.log_box.pack(fill="both", expand=True, padx=18, pady=(0, 16))
         self.log_box.configure(state="disabled")
+        self._on_file_selected()
+
+    def refresh_items(self, new_items):
+        self.items = [dict(x) for x in (new_items or [])]
+        new_vals = [x["file"] for x in self.items] or ["אין פריטים בסימולציה"]
+        self.file_menu.configure(values=new_vals)
+        if self.selected_var.get() not in new_vals:
+            self.selected_var.set(new_vals[0])
+        self._on_file_selected()
 
     def _append_log(self, message: str):
+        if not self.winfo_exists():
+            return
         stamp = time.strftime("%H:%M:%S")
         self.log_box.configure(state="normal")
         self.log_box.insert("end", f"[{stamp}] {message}\n")
         self.log_box.see("end")
         self.log_box.configure(state="disabled")
 
-    def test_server_connection(self):
-        if send_request is None:
-            self.server_status_label.configure(
-                text="סטטוס שרת TCP: tcp_client.py לא נמצא",
-                text_color="#f87171",
-            )
-            self._append_log("שגיאה: לא ניתן לייבא send_request מ-tcp_client.py")
-            return
+    def _find_selected_item(self):
+        chosen = self.selected_var.get()
+        for item in self.items:
+            if item["file"] == chosen:
+                return item
+        return None
 
-        self.server_status_label.configure(
-            text="סטטוס שרת TCP: בודק תקשורת...",
-            text_color="#fbbf24",
-        )
-        self.update_idletasks()
-
-        try:
-            res = send_request("login", self.username, "")
-            code = res.get("code")
-            msg = res.get("message", "")
-            self.server_status_label.configure(
-                text=f"סטטוס שרת TCP: מחובר וזמין (קוד {code})",
-                text_color="#10b981",
+    def _on_file_selected(self):
+        item = self._find_selected_item()
+        if item:
+            src = item.get("source", "מקור לא ידוע")
+            self.meta_label.configure(
+                text=f"{item['kind']}  |  {src}  |  {item['timestamp']}"
             )
-            self._append_log(f"חיבור לשרת תקין — תגובת שרת ({code}): {msg}")
-        except (OSError, RuntimeError, ValueError) as exc:
-            self.server_status_label.configure(
-                text="סטטוס שרת TCP: אין תקשורת עם השרת",
-                text_color="#f87171",
-            )
-            self._append_log(f"שגיאת חיבור מול השרת: {exc}")
-
-    def toggle_remote_recording(self):
-        if not self.is_remote_recording:
-            self.is_remote_recording = True
-            self.recording_start_time = time.monotonic()
-            self.record_btn.configure(
-                text="⏹ עצור הקלטה חיצונית",
-                fg_color="#ef4444",
-                hover_color="#dc2626",
-                text_color="#ffffff",
-            )
-            self.cam_status_label.configure(
-                text="מצב מצלמה חיצונית: מקליטה ושולחת וידאו",
-                text_color="#f87171",
-            )
-            self._append_log(
-                f"נשלחה בקשה להפעלת הקלטה חיצונית על ידי {self.username} ({self.role})"
-            )
-            self._update_timer()
         else:
-            self.is_remote_recording = False
-            if self.timer_job is not None:
-                self.after_cancel(self.timer_job)
-                self.timer_job = None
+            self.meta_label.configure(text="אין פריט מוצפן נבחר")
 
-            elapsed = 0
-            if self.recording_start_time is not None:
-                elapsed = int(time.monotonic() - self.recording_start_time)
-            self.recording_start_time = None
-
-            self.record_btn.configure(
-                text="▶ הפעל הקלטה חיצונית",
-                fg_color="#10b981",
-                hover_color="#059669",
-                text_color="#06110c",
-            )
-            self.cam_status_label.configure(
-                text="מצב מצלמה חיצונית: בהמתנה לקליטה / פקודות",
-                text_color="#10b981",
-            )
-            self._append_log(
-                f"הקלטה חיצונית הופסקה (משך קליטה: {elapsed} שניות) — מוכן להצפנה ושמירה"
-            )
-
-    def _update_timer(self):
-        if not self.is_remote_recording or self.recording_start_time is None:
+    def simulate_decrypt_view(self):
+        item = self._find_selected_item()
+        if not item:
+            self._append_log("[SIMULATION] אין קובץ מוצפן נבחר לצפייה")
             return
-        elapsed = int(time.monotonic() - self.recording_start_time)
-        mins, secs = divmod(elapsed, 60)
-        self.timer_label.configure(text=f"זמן הקלטה חיצונית: {mins:02d}:{secs:02d}")
-        self.timer_job = self.after(1000, self._update_timer)
-
-    def request_remote_snapshot(self):
-        self.received_snapshots += 1
-        file_ref = f"remote_snap_{self.received_snapshots:03d}.enc"
+        src = item.get("source", "מקור לא ידוע")
         self._append_log(
-            f"בקשת תמונה מהמצלמה/טלפון החיצוני נרשמה — יעד הצפנה: {file_ref}"
+            f"[SIMULATION] פענוח בזיכרון וצפייה מבוקרת ב-{item['file']} ({item['kind']} | {src}) עבור {self.username} [{self.role}]"
         )
+
+    def simulate_delete_item(self):
+        item = self._find_selected_item()
+        if not item:
+            self._append_log("[SIMULATION] אין קובץ מוצפן נבחר למחיקה")
+            return
+
+        role_lower = str(self.role).lower()
+        is_admin = ("מנהל" in str(self.role)) or ("admin" in role_lower)
+        if not is_admin:
+            self._append_log(
+                f"[SIMULATION] נחסמה בקשת מחיקה עבור {item['file']} — המשתמש {self.username} ({self.role}) חסר הרשאת מחיקה"
+            )
+            return
+
+        self.items = [x for x in self.items if x["file"] != item["file"]]
+        self._append_log(
+            f"[SIMULATION] נמחקה רשומת הדמיה {item['file']} ע\"י {self.username} ({self.role})"
+        )
+        new_vals = [x["file"] for x in self.items] or ["אין פריטים בסימולציה"]
+        self.file_menu.configure(values=new_vals)
+        self.selected_var.set(new_vals[0])
+        self._on_file_selected()
 
     def _handle_back(self):
-        if self.timer_job is not None:
-            self.after_cancel(self.timer_job)
-            self.timer_job = None
-        self.is_remote_recording = False
-        self.on_back()
+        if callable(self.on_back):
+            self.on_back()
 
 
 if __name__ == "__main__":
     ctk.set_appearance_mode("dark")
     root = ctk.CTk()
     root.geometry("920x560")
-    root.title("בדיקה — MOD // 02 Camera Operations (מצלמה חיצונית)")
+    root.title("בדיקה — MOD // 04 צילומים מוצפנים")
 
-    container = ctk.CTkFrame(root, fg_color="#090d16")
+    container = ctk.CTkFrame(root, fg_color=BG_OBSIDIAN)
     container.pack(fill="both", expand=True, padx=12, pady=12)
 
     def show_home():
         for widget in container.winfo_children():
             widget.destroy()
-        home_frame = ctk.CTkFrame(container, fg_color="#101726", corner_radius=14)
+        home_frame = ctk.CTkFrame(container, fg_color=PANEL_DARK, corner_radius=14)
         home_frame.pack(fill="both", expand=True)
         ctk.CTkLabel(
             home_frame,
             text="לוח בקרה (סימולציה לבדיקה)",
             font=("Segoe UI", 18, "bold"),
-            text_color="#e2e8f0",
+            text_color=TEXT_PRIMARY,
         ).pack(pady=(60, 16))
         ctk.CTkButton(
             home_frame,
-            text="כניסה למודול MOD // 02 — פעולות מצלמה",
+            text="כניסה למודול MOD // 04 — צילומים מוצפנים",
             font=("Segoe UI", 14, "bold"),
             height=42,
-            command=open_camera_mod,
+            command=open_encrypted_mod,
         ).pack()
 
-    def open_camera_mod():
+    def open_encrypted_mod():
         for widget in container.winfo_children():
             widget.destroy()
-        view = CameraOperationsView(
+        view = EncryptedRecordingsView(
             container,
             username="admin",
             role="admin",
